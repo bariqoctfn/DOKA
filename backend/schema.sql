@@ -1,0 +1,65 @@
+-- DOKA MySQL schema
+CREATE DATABASE IF NOT EXISTS doka CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE doka;
+
+CREATE TABLE IF NOT EXISTS users (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  full_name VARCHAR(120) NOT NULL,
+  username VARCHAR(60) NOT NULL UNIQUE,
+  email VARCHAR(190) NOT NULL UNIQUE,
+  password_hash CHAR(64) NOT NULL,
+  salt VARCHAR(32) NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS wallets (
+  id VARCHAR(64) PRIMARY KEY,
+  user_id BIGINT UNSIGNED NULL,
+  name VARCHAR(100) NOT NULL,
+  type VARCHAR(30) NOT NULL,
+  balance BIGINT NOT NULL DEFAULT 0,
+  color_key VARCHAR(30) NOT NULL DEFAULT 'purple',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_wallets_user (user_id)
+);
+
+CREATE TABLE IF NOT EXISTS transactions (
+  id VARCHAR(64) PRIMARY KEY,
+  user_id BIGINT UNSIGNED NULL,
+  wallet_id VARCHAR(64) NOT NULL,
+  title VARCHAR(160) NOT NULL,
+  amount BIGINT NOT NULL,
+  kind ENUM('income','expense') NOT NULL,
+  category VARCHAR(60) NOT NULL,
+  note TEXT NULL,
+  date DATETIME NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_txn_user (user_id),
+  INDEX idx_txn_wallet (wallet_id),
+  CONSTRAINT fk_txn_wallet FOREIGN KEY (wallet_id) REFERENCES wallets(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS user_plans (
+  user_id BIGINT UNSIGNED PRIMARY KEY,
+  monthly_budget BIGINT NOT NULL DEFAULT 0,
+  notif_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  savings_target BIGINT NOT NULL DEFAULT 0,
+  savings_period VARCHAR(20) NOT NULL DEFAULT 'Bulanan',
+  savings_saved BIGINT NOT NULL DEFAULT 0,
+  period_target BIGINT NOT NULL DEFAULT 0,
+  period_saved BIGINT NOT NULL DEFAULT 0,
+  savings_wallet_id VARCHAR(64) NULL,
+  completed_plans_json TEXT NULL,
+  budget_start_date DATETIME NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS savings_deposits (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  amount BIGINT NOT NULL,
+  date DATETIME NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_dep_user (user_id)
+);
