@@ -363,6 +363,21 @@ class FinanceController extends ChangeNotifier {
     await _persistPlan();
   }
 
+  Future<void> clearSavingsHistory() async {
+    _savings = SavingsPlan(
+      target: _savings.target,
+      period: _savings.period,
+      saved: _savings.saved,
+      periodTarget: _savings.periodTarget,
+      periodSaved: _savings.periodSaved,
+      walletId: _savings.walletId,
+      history: const [],
+      completedPlans: const [],
+    );
+    notifyListeners();
+    await _persistPlan();
+  }
+
   /// Arsipkan rencana tabungan yang sudah tercapai lalu reset rencana aktif.
   Future<void> completeSavingsPlan() async {
     if (_savings.target <= 0) return;

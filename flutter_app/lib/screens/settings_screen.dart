@@ -1,4 +1,7 @@
 ﻿import 'package:flutter/material.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 import '../state/app_controller.dart';
 import '../state/auth_state.dart';
 import '../state/finance_controller.dart';
@@ -371,6 +374,141 @@ class EStatementPage extends StatelessWidget {
     return list[(m - 1).clamp(0, 11)];
   }
 
+  List<DateTime> _last6Months() {
+    final now = DateTime.now();
+    // current month and previous 5 months = max 6
+    return List.generate(6, (i) {
+      final d = DateTime(now.year, now.month - i, 1);
+      return DateTime(d.year, d.month, 1);
+    });
+  }
+
+  Future<void> _downloadMonthPdf(BuildContext context, DateTime month, List<Txn> txns) async {
+    final doc = pw.Document();
+    final title = S.langCode == 'en' ? 'Monthly Financial Recap' : 'Rekap Keuangan Bulanan';
+    final monthLabel = '${_monthName(month.month)} ${month.year}';
+    final income = txns.where((t) => t.kind == 'income').fold<int>(0, (s, t) => s + t.amount);
+    final expense = txns.where((t) => t.kind == 'expense').fold<int>(0, (s, t) => s + t.amount);
+    final balance = income - expense;
+    final generated = S.langCode == 'en' ? 'Generated' : 'Dibuat';
+
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(28),
+        build: (ctx) => [
+          pw.Container(
+            padding: const pw.EdgeInsets.all(18),
+            decoration: pw.BoxDecoration(color: PdfColor.fromHex('#4C1D95'), borderRadius: pw.BorderRadius.circular(12)),
+            child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+              pw.Expanded(child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                pw.Text('DOKA', style: pw.TextStyle(color: PdfColors.white, fontSize: 24, fontWeight: pw.FontWeight.bold)),
+                pw.SizedBox(height: 6),
+                pw.Text(title, style: pw.TextStyle(color: PdfColors.white, fontSize: 14, fontWeight: pw.FontWeight.bold)),
+                pw.SizedBox(height: 4),
+                pw.Text(monthLabel, style: pw.TextStyle(color: PdfColor.fromHex('#E9D5FF'), fontSize: 11, fontWeight: pw.FontWeight.bold)),
+                pw.SizedBox(height: 4),
+                pw.Text('$generated: ${_fmtDate(DateTime.now())}', style: const pw.TextStyle(color: PdfColors.white, fontSize: 9)),
+              ])),
+              pw.Container(
+                padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: pw.BoxDecoration(color: PdfColor.fromHex('#7C3AED'), borderRadius: pw.BorderRadius.circular(20)),
+                child: pw.Text('E-Statement', style: pw.TextStyle(color: PdfColors.white, fontSize: 9, fontWeight: pw.FontWeight.bold)),
+              ),
+            ]),
+          ),
+          pw.SizedBox(height: 16),
+          pw.Row(children: [
+            pw.Expanded(child: _summaryBox(S.langCode == 'en' ? 'Income' : 'Pemasukan', _fmtRp(income), '#059669', '#ECFDF5')),
+            pw.SizedBox(width: 10),
+            pw.Expanded(child: _summaryBox(S.langCode == 'en' ? 'Expense' : 'Pengeluaran', _fmtRp(expense), '#DC2626', '#FEF2F2')),
+            pw.SizedBox(width: 10),
+            pw.Expanded(child: _summaryBox(S.langCode == 'en' ? 'Balance' : 'Selisih', _fmtRp(balance), '#1F2937', '#F5F3FF')),
+          ]),
+          pw.SizedBox(height: 18),
+          pw.Text(S.langCode == 'en' ? 'Transaction History' : 'Riwayat Transaksi', style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold, color: PdfColor.fromHex('#1F1B2E'))),
+          pw.SizedBox(height: 8),
+          pw.Table(
+            border: pw.TableBorder.all(color: PdfColor.fromHex('#E5E7EB'), width: 0.6),
+            columnWidths: {
+              0: const pw.FlexColumnWidth(1.3),
+              1: const pw.FlexColumnWidth(2.2),
+              2: const pw.FlexColumnWidth(1.3),
+              3: const pw.FlexColumnWidth(1.1),
+              4: const pw.FlexColumnWidth(1.4),
+            },
+            children: [
+              pw.TableRow(
+                decoration: pw.BoxDecoration(color: PdfColor.fromHex('#F3F4F6')),
+                children: [
+                  _pdfCell(S.langCode == 'en' ? 'Date' : 'Tanggal', header: true),
+                  _pdfCell(S.langCode == 'en' ? 'Title' : 'Judul', header: true),
+                  _pdfCell(S.langCode == 'en' ? 'Category' : 'Kategori', header: true),
+                  _pdfCell(S.langCode == 'en' ? 'Type' : 'Jenis', header: true),
+                  _pdfCell(S.langCode == 'en' ? 'Amount' : 'Nominal', header: true, align: pw.TextAlign.right),
+                ],
+              ),
+              if (txns.isEmpty)
+                pw.TableRow(children: [
+                  _pdfCell('-'), _pdfCell(S.langCode == 'en' ? 'No transactions' : 'Tidak ada transaksi'), _pdfCell('-'), _pdfCell('-'), _pdfCell('-', align: pw.TextAlign.right),
+                ])
+              else
+                ...txns.map((t) => pw.TableRow(children: [
+                      _pdfCell(_fmtDate(t.date)),
+                      _pdfCell(t.title),
+                      _pdfCell(t.category),
+                      _pdfCell(t.kind == 'income' ? (S.langCode == 'en' ? 'Income' : 'Masuk') : (S.langCode == 'en' ? 'Expense' : 'Keluar')),
+                      _pdfCell(_fmtRp(t.amount), align: pw.TextAlign.right, color: t.kind == 'income' ? PdfColor.fromHex('#059669') : PdfColor.fromHex('#DC2626')),
+                    ])),
+            ],
+          ),
+          pw.SizedBox(height: 14),
+          pw.Container(
+            padding: const pw.EdgeInsets.all(12),
+            decoration: pw.BoxDecoration(color: PdfColor.fromHex('#FAF5FF'), borderRadius: pw.BorderRadius.circular(8), border: pw.Border.all(color: PdfColor.fromHex('#DDD6FE'), width: 0.6)),
+            child: pw.Text(
+              S.langCode == 'en'
+                  ? 'This document is an automatic monthly recap of your DOKA financial records.'
+                  : 'Dokumen ini adalah rekap bulanan otomatis dari catatan keuangan DOKA kamu.',
+              style: pw.TextStyle(fontSize: 9, color: PdfColor.fromHex('#6B7280')),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final bytes = await doc.save();
+    final fname = 'rekap_doka_${month.year}_${month.month.toString().padLeft(2, '0')}.pdf';
+    await Printing.sharePdf(bytes: bytes, filename: fname);
+  }
+
+  pw.Widget _summaryBox(String label, String value, String valueHex, String bgHex) {
+    return pw.Container(
+      padding: const pw.EdgeInsets.all(10),
+      decoration: pw.BoxDecoration(color: PdfColor.fromHex(bgHex), borderRadius: pw.BorderRadius.circular(8), border: pw.Border.all(color: PdfColor.fromHex('#E5E7EB'), width: 0.5)),
+      child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+        pw.Text(label, style: pw.TextStyle(fontSize: 8, color: PdfColor.fromHex('#6B7280'))),
+        pw.SizedBox(height: 4),
+        pw.Text(value, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: PdfColor.fromHex(valueHex))),
+      ]),
+    );
+  }
+
+  pw.Widget _pdfCell(String text, {bool header = false, pw.TextAlign align = pw.TextAlign.left, PdfColor? color}) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+      child: pw.Text(
+        text,
+        textAlign: align,
+        style: pw.TextStyle(
+          fontSize: 8,
+          fontWeight: header ? pw.FontWeight.bold : pw.FontWeight.normal,
+          color: color ?? (header ? PdfColor.fromHex('#374151') : PdfColor.fromHex('#111827')),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(backgroundColor: const Color(0xFFF4F4F6), body: Column(children: [
@@ -387,34 +525,34 @@ class EStatementPage extends StatelessWidget {
             ]));
           });
         }),
-        _CardItem(icon: Icons.bar_chart_rounded, title: S.langCode == 'en' ? 'Monthly Financial Recap' : 'Rekap Keuangan Tiap Bulan', subtitle: S.langCode == 'en' ? 'Income and expense summary per month' : 'Ringkasan pemasukan dan pengeluaran per bulan', onTap: () {
-          final txns = finance.txns;
-          final map = <String, Map<String, int>>{};
-          final order = <String>[];
-          for (final t in txns) {
-            final key = '${t.date.year}-${t.date.month.toString().padLeft(2, '0')}';
-            if (!map.containsKey(key)) { map[key] = {'income': 0, 'expense': 0, 'year': t.date.year, 'month': t.date.month}; order.add(key); }
-            map[key]![t.kind == 'income' ? 'income' : 'expense'] = (map[key]![t.kind == 'income' ? 'income' : 'expense'] ?? 0) + t.amount;
-          }
-          order.sort((a,b)=>b.compareTo(a));
+        _CardItem(icon: Icons.bar_chart_rounded, title: S.langCode == 'en' ? 'Monthly Financial Recap' : 'Rekap Keuangan Tiap Bulan', subtitle: S.langCode == 'en' ? 'Last 6 months recap (download monthly PDF)' : 'Rekap 6 bulan terakhir (unduh PDF per bulan)', onTap: () {
+          final months = _last6Months();
           showModalBottomSheet(context: context, showDragHandle: true, backgroundColor: Colors.white, isScrollControlled: true, builder: (ctx) {
-            return SizedBox(height: MediaQuery.of(ctx).size.height * 0.75, child: ListView(padding: const EdgeInsets.all(16), children: [
+            return SizedBox(height: MediaQuery.of(ctx).size.height * 0.78, child: ListView(padding: const EdgeInsets.all(16), children: [
               Text(S.langCode == 'en' ? 'Monthly Financial Recap' : 'Rekap Keuangan Tiap Bulan', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 4),
+              Text(S.langCode == 'en' ? 'Showing last 6 months. Tap PDF to download a monthly recap.' : 'Menampilkan 6 bulan terakhir. Ketuk PDF untuk unduh rekap bulan tersebut.', style: const TextStyle(color: Color(0xFF6B7280), fontSize: 12)),
               const SizedBox(height: 12),
-              if (order.isEmpty) Text(S.langCode == 'en' ? 'No transactions yet.' : 'Belum ada transaksi.'),
-              ...order.map((k) {
-                final m = map[k]!;
-                final income = m['income'] ?? 0;
-                final expense = m['expense'] ?? 0;
-                final y = m['year'] ?? 0;
-                final mo = m['month'] ?? 1;
+              ...months.map((m) {
+                final txns = finance.txns.where((t) => t.date.year == m.year && t.date.month == m.month).toList()
+                  ..sort((a,b)=>b.date.compareTo(a.date));
+                final income = txns.where((t) => t.kind == 'income').fold<int>(0, (s, t) => s + t.amount);
+                final expense = txns.where((t) => t.kind == 'expense').fold<int>(0, (s, t) => s + t.amount);
                 return Container(
                   margin: const EdgeInsets.only(bottom: 10),
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(color: const Color(0xFFF8F8FA), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFE5E7EB))),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('${_monthName(mo)} $y', style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF1F1B2E))),
-                    const SizedBox(height: 8),
+                    Row(children: [
+                      Expanded(child: Text('${_monthName(m.month)} ${m.year}', style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF1F1B2E)))),
+                      TextButton.icon(
+                        onPressed: () => _downloadMonthPdf(context, m, txns),
+                        icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                        label: Text(S.langCode == 'en' ? 'PDF' : 'Unduh PDF'),
+                        style: TextButton.styleFrom(foregroundColor: const Color(0xFF5B21B6)),
+                      ),
+                    ]),
+                    const SizedBox(height: 4),
                     Row(children: [
                       Expanded(child: Text(S.langCode == 'en' ? 'Income' : 'Pemasukan', style: const TextStyle(color: Color(0xFF6B7280), fontSize: 12))),
                       Text(_fmtRp(income), style: const TextStyle(color: Color(0xFF059669), fontWeight: FontWeight.w700)),
@@ -426,8 +564,8 @@ class EStatementPage extends StatelessWidget {
                     ]),
                     const SizedBox(height: 4),
                     Row(children: [
-                      Expanded(child: Text(S.langCode == 'en' ? 'Balance' : 'Selisih', style: const TextStyle(color: Color(0xFF6B7280), fontSize: 12))),
-                      Text(_fmtRp(income - expense), style: const TextStyle(color: Color(0xFF1F1B2E), fontWeight: FontWeight.w800)),
+                      Expanded(child: Text(S.langCode == 'en' ? 'Transactions' : 'Transaksi', style: const TextStyle(color: Color(0xFF6B7280), fontSize: 12))),
+                      Text('${txns.length}', style: const TextStyle(color: Color(0xFF1F1B2E), fontWeight: FontWeight.w700)),
                     ]),
                   ]),
                 );
@@ -436,43 +574,63 @@ class EStatementPage extends StatelessWidget {
           });
         }),
         _CardItem(icon: Icons.savings_outlined, title: S.langCode == 'en' ? 'Savings Plan History' : 'Riwayat Rencana Tabungan', subtitle: S.langCode == 'en' ? 'Completed and previous savings plans' : 'Rencana tabungan yang sudah tercapai/sebelumnya', onTap: () {
-          final s = finance.savings;
-          final completed = s.completedPlans.reversed.toList();
           showModalBottomSheet(context: context, showDragHandle: true, backgroundColor: Colors.white, isScrollControlled: true, builder: (ctx) {
-            return SizedBox(height: MediaQuery.of(ctx).size.height * 0.7, child: ListView(padding: const EdgeInsets.all(16), children: [
-              Text(S.langCode == 'en' ? 'Savings Plan History' : 'Riwayat Rencana Tabungan', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 12),
-              if (s.target > 0) Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(color: const Color(0xFFF5F3FF), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFDDD6FE))),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(S.langCode == 'en' ? 'Active Plan' : 'Rencana Aktif', style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF5B21B6))),
-                  const SizedBox(height: 6),
-                  Text('${S.savingsTarget}: ${_fmtRp(s.target)}'),
-                  Text('${S.langCode == 'en' ? 'Saved' : 'Terkumpul'}: ${_fmtRp(s.saved)}'),
-                  Text('${S.langCode == 'en' ? 'Period' : 'Periode'}: ${s.period}'),
-                ]),
-              ),
-              if (completed.isEmpty)
-                Text(S.langCode == 'en' ? 'No completed savings plans yet.' : 'Belum ada riwayat rencana tabungan yang tercapai.')
-              else
-                ...completed.map((cp) => Container(
+            return StatefulBuilder(builder: (ctx, setM) {
+              final s = finance.savings;
+              final completed = s.completedPlans.reversed.toList();
+              return SizedBox(height: MediaQuery.of(ctx).size.height * 0.7, child: ListView(padding: const EdgeInsets.all(16), children: [
+                Text(S.langCode == 'en' ? 'Savings Plan History' : 'Riwayat Rencana Tabungan', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 12),
+                if (s.target > 0) Container(
                   margin: const EdgeInsets.only(bottom: 10),
                   padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(color: const Color(0xFFF8F8FA), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFE5E7EB))),
-                  child: Row(children: [
-                    const Icon(Icons.check_circle, color: Color(0xFF16A34A), size: 20),
-                    const SizedBox(width: 10),
-                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('${S.savingsTarget} ${_fmtRp(cp.target)}', style: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF1F1B2E))),
-                      const SizedBox(height: 2),
-                      Text('${S.langCode == 'en' ? 'Reached' : 'Tercapai'} ${_fmtDate(cp.completedAt)} - ${cp.period}', style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
-                    ])),
-                    Text(_fmtRp(cp.saved), style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF16A34A))),
+                  decoration: BoxDecoration(color: const Color(0xFFF5F3FF), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFDDD6FE))),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(S.langCode == 'en' ? 'Active Plan' : 'Rencana Aktif', style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF5B21B6))),
+                    const SizedBox(height: 6),
+                    Text('${S.savingsTarget}: ${_fmtRp(s.target)}'),
+                    Text('${S.langCode == 'en' ? 'Saved' : 'Terkumpul'}: ${_fmtRp(s.saved)}'),
+                    Text('${S.langCode == 'en' ? 'Period' : 'Periode'}: ${s.period}'),
                   ]),
-                )),
-            ]));
+                ),
+                if (completed.isEmpty)
+                  Text(S.langCode == 'en' ? 'No completed savings plans yet.' : 'Belum ada riwayat rencana tabungan yang tercapai.')
+                else
+                  ...completed.map((cp) => Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(color: const Color(0xFFF8F8FA), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFE5E7EB))),
+                    child: Row(children: [
+                      const Icon(Icons.check_circle, color: Color(0xFF16A34A), size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('${S.savingsTarget} ${_fmtRp(cp.target)}', style: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF1F1B2E))),
+                        const SizedBox(height: 2),
+                        Text('${S.langCode == 'en' ? 'Reached' : 'Tercapai'} ${_fmtDate(cp.completedAt)} - ${cp.period}', style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
+                      ])),
+                      Text(_fmtRp(cp.saved), style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF16A34A))),
+                    ]),
+                  )),
+                const SizedBox(height: 12),
+                if (completed.isNotEmpty || s.history.isNotEmpty)
+                  SizedBox(width: double.infinity, height: 44, child: OutlinedButton.icon(
+                    icon: const Icon(Icons.delete_outline, color: Color(0xFFDC2626)),
+                    label: Text(S.langCode == 'en' ? 'Delete Savings History' : 'Hapus Riwayat Tabungan', style: const TextStyle(color: Color(0xFFDC2626), fontWeight: FontWeight.w700)),
+                    style: OutlinedButton.styleFrom(side: const BorderSide(color: Color(0xFFDC2626)), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                    onPressed: () async {
+                      final ok = await showDialog<bool>(context: ctx, builder: (d) => AlertDialog(
+                        title: Text(S.langCode == 'en' ? 'Delete savings history?' : 'Hapus riwayat tabungan?'),
+                        content: Text(S.langCode == 'en' ? 'Completed plan history and savings deposit history will be deleted.' : 'Riwayat rencana tabungan yang tercapai dan riwayat setoran tabungan akan dihapus.'),
+                        actions: [
+                          TextButton(onPressed: ()=>Navigator.pop(d,false), child: Text(S.cancel)),
+                          ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFDC2626), foregroundColor: Colors.white), onPressed: ()=>Navigator.pop(d,true), child: Text(S.delete)),
+                        ],
+                      ));
+                      if (ok == true) { await finance.clearSavingsHistory(); setM((){}); }
+                    },
+                  )),
+              ]));
+            });
           });
         }),
         _CardItem(icon: Icons.account_balance_wallet_outlined, title: S.langCode == 'en' ? 'Budget History' : 'Riwayat Anggaran', subtitle: S.langCode == 'en' ? 'Monthly budget usage history' : 'Riwayat pemakaian anggaran bulanan', onTap: () {
@@ -743,10 +901,10 @@ String _fmtRp(int amount) {
     buf.write(s[i]);
     if (posFromEnd > 1 && posFromEnd % 3 == 1) buf.write('.');
   }
-  return 'Rp ';
+  return '${neg ? '- ' : ''}Rp ${buf.toString()}';
 }
 
 String _fmtDate(DateTime d) {
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-  return '  ';
+  return '${d.day.toString().padLeft(2, '0')} ${months[(d.month - 1).clamp(0, 11)]} ${d.year}';
 }
